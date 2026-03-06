@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pl">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>AR Sudoku Solver</title>
+    <title>Rozwiązywacz Sudoku AR</title>
     
-    <!-- Tesseract.js CDN b -->
+    <!-- Tesseract.js CDN -->
     <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
     
     <style>
@@ -96,7 +96,7 @@
         }
 
         canvas {
-            display: none; /* Hidden canvas for processing */
+            display: none; /* Ukryte canvas do przetwarzania obrazu */
         }
 
         .controls {
@@ -122,15 +122,12 @@
             cursor: not-allowed;
         }
 
-        .btn-scan { background-color: var(--primary); }
-        .btn-scan:hover:not(:disabled) { background-color: var(--primary-hover); }
-        
         .btn-solve { background-color: var(--success); }
         .btn-solve:hover:not(:disabled) { background-color: var(--success-hover); }
 
         .btn-clear { background-color: var(--danger); flex: 0.5; }
 
-        /* Sudoku Grid CSS */
+        /* Siatka Sudoku */
         .sudoku-grid {
             display: grid;
             grid-template-columns: repeat(9, 1fr);
@@ -164,7 +161,7 @@
             background-color: rgba(13, 110, 253, 0.1);
         }
 
-        /* Thicker borders for 3x3 subgrids */
+        /* Grubsze linie dla podsiatek 3x3 */
         .sudoku-cell:nth-child(3n) {
             border-right: 2px solid var(--grid-border);
         }
@@ -184,36 +181,32 @@
 <body>
 
     <div class="container">
-        <h1>Sudoku Solver</h1>
-        <div class="status" id="statusText">Loading OpenCV.js...</div>
+        <h1>Rozwiązywacz Sudoku</h1>
+        <div class="status" id="statusText">Ładowanie OpenCV.js...</div>
 
         <div class="camera-container">
             <video id="video" autoplay playsinline></video>
         </div>
 
-        <div class="controls">
-            <button id="btnScan" class="btn-scan" disabled>Scan Grid</button>
-        </div>
-
         <div class="sudoku-grid" id="sudokuGrid">
-            <!-- 81 Inputs will be generated here by JS -->
+            <!-- 81 pól wejściowych wygeneruje JavaScript -->
         </div>
 
         <div class="controls">
-            <button id="btnSolve" class="btn-solve" disabled>Solve</button>
-            <button id="btnClear" class="btn-clear" disabled>Clear</button>
+            <button id="btnSolve" class="btn-solve" disabled>Skanuj i Rozwiąż</button>
+            <button id="btnClear" class="btn-clear" disabled>Wyczyść / Ponów</button>
         </div>
     </div>
 
-    <!-- Hidden Canvases for Image Processing -->
+    <!-- Ukryte obszary dla przetwarzania OpenCV i Tesseract -->
     <canvas id="hiddenCanvas"></canvas>
     <canvas id="cellCanvas"></canvas>
 
-    <!-- Load OpenCV.js asynchronously -->
+    <!-- Inicjalizacja OpenCV.js w tle -->
     <script>
         var Module = {
             onRuntimeInitialized: function() {
-                document.getElementById('statusText').innerText = "OpenCV loaded. Initializing Tesseract...";
+                document.getElementById('statusText').innerText = "OpenCV załadowane. Uruchamianie Tesseract...";
                 initApp();
             }
         };
@@ -222,7 +215,6 @@
 
     <script>
         const video = document.getElementById('video');
-        const btnScan = document.getElementById('btnScan');
         const btnSolve = document.getElementById('btnSolve');
         const btnClear = document.getElementById('btnClear');
         const statusText = document.getElementById('statusText');
@@ -230,20 +222,20 @@
         
         let tesseractWorker = null;
         let inputs =[];
+        let isScanningMode = true;
 
-        // 1. Initialize Application
+        // 1. Inicjalizacja aplikacji
         async function initApp() {
             createGridUI();
             await setupCamera();
             await initTesseract();
             
-            statusText.innerText = "Ready! Aim at a Sudoku grid and press Scan.";
-            btnScan.disabled = false;
+            statusText.innerText = "Gotowe! Nakieruj na planszę i kliknij Skanuj.";
             btnSolve.disabled = false;
             btnClear.disabled = false;
         }
 
-        // 2. Setup Camera
+        // 2. Konfiguracja Kamery
         async function setupCamera() {
             try {
                 const stream = await navigator.mediaDevices.getUserMedia({
@@ -251,22 +243,22 @@
                 });
                 video.srcObject = stream;
             } catch (err) {
-                console.error("Camera error:", err);
-                statusText.innerText = "Error accessing camera. Please check permissions.";
+                console.error("Błąd kamery:", err);
+                statusText.innerText = "Błąd dostępu do aparatu. Sprawdź uprawnienia.";
                 statusText.style.color = "var(--danger)";
             }
         }
 
-        // 3. Initialize Tesseract.js
+        // 3. Inicjalizacja Tesseract.js
         async function initTesseract() {
             tesseractWorker = await Tesseract.createWorker('eng');
             await tesseractWorker.setParameters({
                 tessedit_char_whitelist: '123456789',
-                tessedit_pageseg_mode: Tesseract.PSM.SINGLE_CHAR
+                tessedit_pageseg_mode: '10' // PSM 10 = Oczekujemy pojedynczego znaku
             });
         }
 
-        // 4. Create UI Grid
+        // 4. Tworzenie interfejsu Siatki
         function createGridUI() {
             sudokuGrid.innerHTML = '';
             for (let i = 0; i < 81; i++) {
@@ -281,13 +273,35 @@
             }
         }
 
-        // 5. Scan Process (OpenCV + Tesseract)
-        btnScan.addEventListener('click', async () => {
-            statusText.innerText = "Detecting grid...";
-            btnScan.disabled = true;
-            btnSolve.disabled = true;
+        // 5. Główny przycisk: Zachowanie Zależne od Stanu
+        btnSolve.addEventListener('click', async () => {
+            if (isScanningMode) {
+                await processScanAndSolve();
+            } else {
+                attemptSolve();
+            }
+        });
 
-            // Give UI a moment to update
+        // Wyczyść / Ponów skanowanie
+        btnClear.addEventListener('click', () => {
+            inputs.forEach(input => {
+                input.value = '';
+                input.classList.remove('solved-cell');
+            });
+            video.play();
+            isScanningMode = true;
+            btnSolve.innerText = "Skanuj i Rozwiąż";
+            btnSolve.disabled = false;
+            statusText.innerText = "Siatka wyczyszczona. Możesz skanować ponownie.";
+            statusText.style.color = "var(--text-color)";
+        });
+
+        // 6. Skanowanie, Rozpoznawanie obrazu i OCR
+        async function processScanAndSolve() {
+            statusText.innerText = "Wyszukiwanie planszy i czytanie cyfr...";
+            btnSolve.disabled = true;
+            btnClear.disabled = true;
+
             await new Promise(r => setTimeout(r, 50)); 
 
             let hiddenCanvas = document.getElementById('hiddenCanvas');
@@ -299,14 +313,10 @@
             let src = cv.imread(hiddenCanvas);
             let dst = new cv.Mat();
             
-            // Convert to grayscale and blur
             cv.cvtColor(src, dst, cv.COLOR_RGBA2GRAY, 0);
             cv.GaussianBlur(dst, dst, new cv.Size(5, 5), 0, 0, cv.BORDER_DEFAULT);
-            
-            // Adaptive Thresholding
             cv.adaptiveThreshold(dst, dst, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, 11, 2);
 
-            // Find Contours
             let contours = new cv.MatVector();
             let hierarchy = new cv.Mat();
             cv.findContours(dst, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
@@ -332,102 +342,136 @@
             }
 
             if (!bestContour) {
-                statusText.innerText = "No grid detected. Try getting closer.";
+                statusText.innerText = "Nie wykryto planszy. Spróbuj podejść bliżej.";
                 statusText.style.color = "var(--danger)";
                 cleanupCV([src, dst, contours, hierarchy]);
-                btnScan.disabled = false;
                 btnSolve.disabled = false;
+                btnClear.disabled = false;
                 return;
             }
 
-            statusText.style.color = "var(--primary)";
-            statusText.innerText = "Grid found! Processing digits...";
+            // Zamrożenie obrazu z wideo po udanym wykryciu!
+            video.pause();
 
-            // Perspective Transform
             let cornerArray =[];
             for (let i = 0; i < 4; i++) {
                 cornerArray.push({ x: bestContour.data32S[i * 2], y: bestContour.data32S[i * 2 + 1] });
             }
             let orderedCorners = orderPoints(cornerArray);
 
-            let srcTri = cv.matFromArray(4, 1, cv.CV_32FC2,[
+            let srcTri = cv.matFromArray(4, 1, cv.CV_32FC2, [
                 orderedCorners[0].x, orderedCorners[0].y, // TL
                 orderedCorners[1].x, orderedCorners[1].y, // TR
                 orderedCorners[2].x, orderedCorners[2].y, // BR
                 orderedCorners[3].x, orderedCorners[3].y  // BL
             ]);
 
-            const SIZE = 450; // 9 cells * 50px
+            const SIZE = 450;
             let dstTri = cv.matFromArray(4, 1, cv.CV_32FC2,[
-                0, 0,
-                SIZE, 0,
-                SIZE, SIZE,
-                0, SIZE
+                0, 0, SIZE, 0, SIZE, SIZE, 0, SIZE
             ]);
 
             let M = cv.getPerspectiveTransform(srcTri, dstTri);
             let warped = new cv.Mat();
             cv.warpPerspective(src, warped, M, new cv.Size(SIZE, SIZE));
 
-            // Convert warped to grayscale + threshold for OCR
             let warpedGray = new cv.Mat();
             cv.cvtColor(warped, warpedGray, cv.COLOR_RGBA2GRAY, 0);
-            cv.adaptiveThreshold(warpedGray, warpedGray, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY, 11, 2);
 
-            // Read digits
+            // Odczytywanie siatki
             await processCells(warpedGray, SIZE);
 
             cleanupCV([src, dst, contours, hierarchy, bestContour, srcTri, dstTri, M, warped, warpedGray]);
             
-            statusText.innerText = "Scan complete. Edit errors manually, then click Solve.";
-            btnScan.disabled = false;
+            // Po odczytaniu danych natychmiastowo probuj rozwiazac
+            isScanningMode = false;
+            btnSolve.innerText = "Rozwiąż (po poprawkach)";
             btnSolve.disabled = false;
-        });
+            btnClear.disabled = false;
+            
+            attemptSolve();
+        }
 
-        // 6. Process Individual Cells
+        // 7. Przetwarzanie Pojedynczych Komórek (Poprawiony Bounding Box dla Tesseract)
         async function processCells(warpedGray, size) {
             const cellSize = size / 9;
             const cellCanvas = document.getElementById('cellCanvas');
-            cellCanvas.width = cellSize;
-            cellCanvas.height = cellSize;
+            // Wyśrodkowujemy cyfrę w przestrzeni 64x64 przed podaniem do OCR
+            const targetSize = 64; 
+            cellCanvas.width = targetSize;
+            cellCanvas.height = targetSize;
             
-            // Clear existing inputs
             inputs.forEach(input => {
                 input.value = '';
                 input.classList.remove('solved-cell');
             });
 
+            // THRESH_BINARY_INV, czyli biały tekst, czarne tło dla łatwego znajdowania konturów
+            let inverted = new cv.Mat();
+            cv.adaptiveThreshold(warpedGray, inverted, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, 11, 2);
+
+            let contours = new cv.MatVector();
+            let hierarchy = new cv.Mat();
+
             for (let i = 0; i < 9; i++) {
                 for (let j = 0; j < 9; j++) {
                     let rect = new cv.Rect(j * cellSize, i * cellSize, cellSize, cellSize);
-                    let cell = warpedGray.roi(rect);
+                    let cell = inverted.roi(rect);
                     
-                    // Crop out the borders (trimming edges by 15%)
-                    let padding = Math.floor(cellSize * 0.15);
-                    let innerRect = new cv.Rect(padding, padding, cellSize - padding*2, cellSize - padding*2);
+                    // Obcinamy ramki (marginalnie około 12%), żeby pozbyć się linii brzegowych
+                    let pad = Math.floor(cellSize * 0.12);
+                    let innerRect = new cv.Rect(pad, pad, cellSize - pad*2, cellSize - pad*2);
                     let innerCell = cell.roi(innerRect);
 
-                    // Check if cell is empty (count black pixels, threshold is binary normal so text is black)
-                    let nonZero = cv.countNonZero(innerCell);
-                    let totalPixels = innerRect.width * innerRect.height;
-                    let blackPixels = totalPixels - nonZero;
-
-                    if (blackPixels > (totalPixels * 0.03)) { // Minimum 3% black pixels to be a digit
-                        cv.imshow(cellCanvas, innerCell);
-                        let result = await tesseractWorker.recognize(cellCanvas);
-                        let digit = result.data.text.replace(/[^1-9]/g, '').trim();
-                        if (digit.length > 0) {
-                            inputs[i * 9 + j].value = digit[0];
+                    // Szukamy konturów cyfry
+                    cv.findContours(innerCell, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+                    
+                    let maxH = 0;
+                    let bestRect = null;
+                    for (let c = 0; c < contours.size(); c++) {
+                        let cnt = contours.get(c);
+                        let bRect = cv.boundingRect(cnt);
+                        // Ignorujemy śmieci, bierzemy najwyższy kontur (ponad 15px)
+                        if (bRect.height > 15 && bRect.height > maxH) {
+                            maxH = bRect.height;
+                            bestRect = bRect;
                         }
                     }
 
+                    if (bestRect && maxH > 15) {
+                        let digitRoi = innerCell.roi(bestRect);
+                        
+                        // Generujemy idealne, czyste środowisko dla Tesseracta
+                        let centered = new cv.Mat(targetSize, targetSize, cv.CV_8UC1, new cv.Scalar(0));
+                        let offsetX = Math.floor((targetSize - bestRect.width) / 2);
+                        let offsetY = Math.floor((targetSize - bestRect.height) / 2);
+                        
+                        let dstRect = new cv.Rect(offsetX, offsetY, bestRect.width, bestRect.height);
+                        digitRoi.copyTo(centered.roi(dstRect));
+                        
+                        // Odwracamy z powrotem na czarny tekst + białe tło (lepsze dla Tesseract)
+                        cv.bitwise_not(centered, centered);
+                        
+                        cv.imshow(cellCanvas, centered);
+                        let result = await tesseractWorker.recognize(cellCanvas);
+                        let digit = result.data.text.replace(/[^1-9]/g, '').trim();
+                        
+                        if (digit.length > 0) {
+                            inputs[i * 9 + j].value = digit[0];
+                        }
+                        
+                        centered.delete();
+                        digitRoi.delete();
+                    }
                     cell.delete();
                     innerCell.delete();
                 }
             }
+            contours.delete();
+            hierarchy.delete();
+            inverted.delete();
         }
 
-        // Sort corners: TL, TR, BR, BL
         function orderPoints(pts) {
             pts.sort((a, b) => (a.y + a.x) - (b.y + b.x));
             let tl = pts[0], br = pts[3];
@@ -441,9 +485,8 @@
             mats.forEach(mat => { if(mat) mat.delete(); });
         }
 
-        // 7. Sudoku Solver Algorithm
-        btnSolve.addEventListener('click', () => {
-            // Read Board
+        // 8. Logika Rozwiązywania
+        function attemptSolve() {
             let board =[];
             for (let i = 0; i < 9; i++) {
                 let row =[];
@@ -454,35 +497,49 @@
                 board.push(row);
             }
 
+            // Wstępna walidacja przed uruchomieniem algorytmu (czy nie ma konfliktów w odczycie)
+            if (!isBoardValid(board)) {
+                statusText.innerText = "Konflikt w liczbach. Popraw błędy w siatce (np. powielone cyfry) i kliknij Rozwiąż.";
+                statusText.style.color = "var(--danger)";
+                return;
+            }
+
             if (solveSudoku(board)) {
-                // Write back to UI
+                // Wyświetlanie wyniku
                 for (let i = 0; i < 9; i++) {
                     for (let j = 0; j < 9; j++) {
                         let input = inputs[i * 9 + j];
                         if (!input.value) {
                             input.value = board[i][j];
-                            input.classList.add('solved-cell'); // Highlight solved cells
+                            input.classList.add('solved-cell');
                         }
                     }
                 }
-                statusText.innerText = "Sudoku Solved!";
+                statusText.innerText = "Sudoku Rozwiązane!";
                 statusText.style.color = "var(--success)";
+                btnSolve.disabled = true; // Koniec, czekamy na restart
             } else {
-                statusText.innerText = "Unsolvable puzzle. Check your scanned inputs.";
+                statusText.innerText = "Brak rozwiązania. Sprawdź i skoryguj błędnie odczytane cyfry.";
                 statusText.style.color = "var(--danger)";
             }
-        });
+        }
 
-        btnClear.addEventListener('click', () => {
-            inputs.forEach(input => {
-                input.value = '';
-                input.classList.remove('solved-cell');
-            });
-            statusText.innerText = "Grid cleared.";
-            statusText.style.color = "var(--text-color)";
-        });
+        function isBoardValid(board) {
+            for (let r = 0; r < 9; r++) {
+                for (let c = 0; c < 9; c++) {
+                    let val = board[r][c];
+                    if (val !== 0) {
+                        board[r][c] = 0; 
+                        let valid = isValid(board, r, c, val);
+                        board[r][c] = val; 
+                        if (!valid) return false;
+                    }
+                }
+            }
+            return true;
+        }
 
-        // Backtracking implementation
+        // Backtracking algorytm
         function solveSudoku(board) {
             let empty = findEmpty(board);
             if (!empty) return true;
@@ -492,7 +549,7 @@
                 if (isValid(board, row, col, num)) {
                     board[row][col] = num;
                     if (solveSudoku(board)) return true;
-                    board[row][col] = 0; // backtrack
+                    board[row][col] = 0;
                 }
             }
             return false;
